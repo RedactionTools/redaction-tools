@@ -110,6 +110,10 @@ The parts that bite if you miss them:
 - **`set_plan_price` closes only the matching (currency, billing period, overage) slot.**
   `PriceProposalAdmin.approve_proposals` closes every current row, which retires a metered
   plan's overage rate along with its monthly fee - copy the service, not the admin.
+- **A credit pack is a `PlanPrice` with `pack_quantity` set** (one-time, never overage), and each
+  pack size is its own slot (`uniq_current_plan_pack`). Past a plan's allowance the calculator buys
+  the least costly set of whole packs, ahead of any overage rate. `entry_price` never treats a pack
+  as the "from" figure. `remove_plan_price` retires a figure without a replacement.
 - Optional MCP parameters are `msgspec.UNSET`, and a numeric constraint goes on the inner
   type: `Annotated[int, Meta(ge=0)] | UnsetType`.
 - **`catalog_add_screenshot` fetches a URL**, because MCP carries no files. That makes it a

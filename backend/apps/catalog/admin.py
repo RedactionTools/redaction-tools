@@ -481,6 +481,7 @@ class PlanPriceAdmin(ModelAdmin):
         "currency",
         "unit",
         "billing_period",
+        "pack_quantity",
         "source",
         "is_pinned",
         "entered_by",

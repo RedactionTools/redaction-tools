@@ -292,8 +292,9 @@ function VolumeCostNote() {
       <p>
         * What 1,000 pages a month - 100 documents of 10 pages - cost on each tool&apos;s cheapest
         public plan that can take them. Per-page and per-document rates are multiplied out, a
-        plan&apos;s published overage rate is charged past its allowance, and a flat monthly fee
-        counts in full however little of it the month uses.
+        plan&apos;s published overage rate - or its credit packs, bought whole - covers the pages
+        past its allowance, and a flat monthly fee counts in full however little of it the month
+        uses.
       </p>
       <p>
         Left out: annual and per-seat fees (turning either into one month needs a figure no vendor

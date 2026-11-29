@@ -341,4 +341,36 @@ describe('DocumentCostCalculator in another currency', () => {
 
     expect(screen.queryByLabelText(/show prices in/i)).not.toBeInTheDocument()
   })
+
+  it('buys the pages past the allowance in credit packs, and says which', async () => {
+    const pack = (pages: number, amount: string) =>
+      makePrice({ amount, unit: 'page', billing_period: 'one_time', pack_quantity: pages })
+    const starter = makeToolDetail({
+      plans: [
+        makePlan({
+          code: 'starter',
+          name: 'Starter',
+          prices: [pack(100, '5.0000'), pack(500, '15.0000'), makePrice({ amount: '0.0000' })],
+          limits: [
+            {
+              kind: 'pages_per_month',
+              label: 'Pages per month',
+              value: 100,
+              unit: 'pages',
+              is_unlimited: false,
+              note: '',
+              display: '100 pages',
+            },
+          ],
+        }),
+      ],
+    })
+    renderWithProviders(<DocumentCostCalculator tool={starter} />)
+
+    await setField(/documents a month/i, '50')
+
+    // 500 pages, 100 free, 400 over: one 500-page pack.
+    expect(row('starter').getByText('$15.00')).toBeInTheDocument()
+    expect(row('starter').getByText(/400 pages over: 1 × 500-page pack/)).toBeInTheDocument()
+  })
 })

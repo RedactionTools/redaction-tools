@@ -30,6 +30,7 @@ TOOLS = {
     "catalog_update_plan",
     "catalog_set_plan_limit",
     "catalog_set_plan_price",
+    "catalog_remove_plan_price",
     "catalog_add_screenshot",
     "catalog_list_screenshots",
     "catalog_review_screenshot",
@@ -528,3 +529,57 @@ def test_mark_prices_verified_defaults_to_now(call_tool):
 
     stamped = Tool.objects.get(slug=SEEDED).last_verified_at
     assert body["last_verified_at"] == stamped.isoformat()
+
+
+def test_credit_packs_are_published_and_retired_one_size_at_a_time(call_tool):
+    for quantity, amount in [(100, "5.00"), (500, "15.00")]:
+        body = payload(
+            call_tool(
+                "catalog_set_plan_price",
+                {
+                    "slug": SEEDED,
+                    "code": "pro",
+                    "amount": amount,
+                    "unit": "page",
+                    "billing_period": "one_time",
+                    "pack_quantity": quantity,
+                    "source_note": "Vendor pricing page.",
+                },
+            )
+        )
+        assert body["price"]["pack_quantity"] == quantity
+
+    payload(
+        call_tool(
+            "catalog_remove_plan_price",
+            {
+                "slug": SEEDED,
+                "code": "pro",
+                "billing_period": "one_time",
+                "pack_quantity": 500,
+            },
+        )
+    )
+
+    plans = payload(call_tool("catalog_list_plans", {"slug": SEEDED}))["plans"]
+    plan = next(p for p in plans if p["code"] == "pro")
+    packs = [price["pack_quantity"] for price in plan["prices"] if price["pack_quantity"]]
+    assert packs == [100]
+
+
+def test_a_pack_that_is_not_one_time_comes_back_as_a_correctable_error(call_tool):
+    result = call_tool(
+        "catalog_set_plan_price",
+        {
+            "slug": SEEDED,
+            "code": "pro",
+            "amount": "5.00",
+            "unit": "page",
+            "billing_period": "monthly",
+            "pack_quantity": 100,
+            "source_note": "Vendor pricing page.",
+        },
+    )
+
+    assert result["isError"] is True
+    assert "one_time" in result["content"][0]["text"]

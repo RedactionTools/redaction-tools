@@ -6,7 +6,7 @@ the slot-scoped price close - live in one place. Nothing here writes to the ORM.
 """
 
 from django.http import HttpRequest
-from ninja import File, Form, Router, Status
+from ninja import File, Form, Query, Router, Status
 from ninja.files import UploadedFile
 
 from apps.accounts.api import StaffJWTAuth
@@ -26,6 +26,8 @@ from apps.catalog.schemas import (
     StaffPlanLimitRemovedOut,
     StaffPlanPriceIn,
     StaffPlanPriceOut,
+    StaffPlanPriceRemovedOut,
+    StaffPlanPriceSlotIn,
     StaffPlanUpdateOut,
     StaffPricesVerifiedOut,
     StaffScreenshotOut,
@@ -129,6 +131,17 @@ def staff_set_plan_price(request: HttpRequest, slug: str, code: str, payload: St
     return Status(
         201, staff.set_plan_price(user=request.auth, slug=slug, code=code, **payload.dict())
     )
+
+
+@router.delete(
+    "/tools/{slug}/plans/{code}/prices",
+    response=StaffPlanPriceRemovedOut,
+    summary="Retire one of a plan's current prices, such as a pack it no longer sells",
+)
+def staff_remove_plan_price(
+    request: HttpRequest, slug: str, code: str, slot: Query[StaffPlanPriceSlotIn]
+):
+    return staff.remove_plan_price(user=request.auth, slug=slug, code=code, **slot.dict())
 
 
 # --- Facets ------------------------------------------------------------------
