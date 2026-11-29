@@ -420,6 +420,67 @@ describe('ToolProfile for staff', () => {
       expect(init?.method).toBe('DELETE')
     })
 
+    it('publishes a credit pack as a one-time purchase of pages', async () => {
+      const fetchSpy = stubFetch(201, { changed: true, price: {}, previous: null })
+      const user = userEvent.setup()
+      render({ staff: true })
+
+      await openPlan(user, /price of acrobat pro/i)
+      const amount = screen.getByLabelText('Amount')
+      await user.clear(amount)
+      await user.type(amount, '5')
+      await user.type(screen.getByLabelText(/pack size/i), '100')
+      await user.click(screen.getByRole('button', { name: 'Publish price' }))
+
+      await waitFor(() => expect(fetchSpy.mock.calls).not.toHaveLength(0))
+      const [, init] = fetchSpy.mock.calls[0]
+      expect(JSON.parse(String(init?.body))).toMatchObject({
+        amount: '5',
+        unit: 'page',
+        billing_period: 'one_time',
+        is_overage: false,
+        pack_quantity: 100,
+      })
+    })
+
+    it('retires a credit pack the vendor stopped selling', async () => {
+      const record = makeStaffTool()
+      const withPack = makeStaffTool({
+        plans: record.plans.map((plan) =>
+          plan.code === 'pro'
+            ? {
+                ...plan,
+                prices: [
+                  ...plan.prices,
+                  {
+                    amount: '5.0000',
+                    currency: 'USD',
+                    unit: 'page',
+                    billing_period: 'one_time',
+                    is_overage: false,
+                    pack_quantity: 100,
+                    source: 'manual',
+                    source_note: '',
+                  },
+                ],
+              }
+            : plan,
+        ),
+      })
+      const fetchSpy = stubFetch(200, { tool: TOOL.slug, code: 'pro', removed: {} })
+      const user = userEvent.setup()
+      render({ staff: true, record: withPack })
+
+      await openPlan(user, /retire the 100-page pack of acrobat pro/i)
+
+      await waitFor(() => expect(fetchSpy.mock.calls).not.toHaveLength(0))
+      const [url, init] = fetchSpy.mock.calls[0]
+      expect(init?.method).toBe('DELETE')
+      expect(String(url)).toContain('/plans/pro/prices?')
+      expect(String(url)).toContain('pack_quantity=100')
+      expect(String(url)).toContain('billing_period=one_time')
+    })
+
     it('adds a plan', async () => {
       const fetchSpy = stubFetch(201, {
         tool: TOOL.slug,

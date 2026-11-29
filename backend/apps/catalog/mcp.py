@@ -86,6 +86,7 @@ class PriceOut(Struct):
     unit: str
     billing_period: str
     is_overage: bool
+    pack_quantity: int | None
     source: str
     source_note: str
 
@@ -398,9 +399,41 @@ class SetPlanPriceParams(Struct):
             )
         ),
     ] = False
+    pack_quantity: Annotated[
+        Annotated[int, Meta(ge=1)] | UnsetType,
+        Meta(
+            description=(
+                "For a credit pack only: how many units (`unit`, e.g. page) one "
+                "purchase of `amount` buys. Requires billing_period=one_time and "
+                "is_overage=false. Each pack size is its own slot, so publish one "
+                "call per pack; a plan with packs is priced past its allowance "
+                "with them instead of an overage rate."
+            )
+        ),
+    ] = UNSET
     source_evidence_url: Annotated[
         str, Meta(description="The vendor page the figure was read from.")
     ] = ""
+
+
+class RemovePlanPriceParams(Struct):
+    slug: SLUG
+    code: PLAN_CODE
+    billing_period: Annotated[
+        str, Meta(description="The slot's billing period; one_time for a pack.")
+    ]
+    currency: Annotated[str, Meta(min_length=3, max_length=3)] = "USD"
+    is_overage: bool = False
+    pack_quantity: Annotated[
+        Annotated[int, Meta(ge=1)] | UnsetType,
+        Meta(description="The pack size to retire. Leave unset for a rate."),
+    ] = UNSET
+
+
+class RemovePlanPriceResult(Struct):
+    tool: str
+    code: str
+    removed: PriceOut
 
 
 class SetPlanPriceResult(Struct):
@@ -831,7 +864,9 @@ def register(server):
             "Publish a plan's price. The figure it supersedes is closed rather "
             "than edited, so the published history survives. Exactly one "
             "current figure per plan, currency, billing period and overage "
-            "flag. Calling this with a figure that has not moved writes nothing."
+            "flag - or, for a credit pack, per plan, currency and "
+            "pack_quantity. Calling this with a figure that has not moved "
+            "writes nothing."
         ),
         read_only=False,
         # Appends to a history and closes a row; it deletes nothing.
@@ -843,8 +878,28 @@ def register(server):
     def catalog_set_plan_price(request, params: SetPlanPriceParams) -> SetPlanPriceResult:
         with _as_tool_error():
             return msgspec.convert(
-                staff.set_plan_price(user=request.user, **msgspec.structs.asdict(params)),
+                staff.set_plan_price(user=request.user, **_changes(params)),
                 SetPlanPriceResult,
+            )
+
+    @server.tool(
+        description=(
+            "Retire one of a plan's current figures without replacing it: a credit "
+            "pack the vendor stopped selling, or a rate recorded by mistake. The "
+            "row is closed, not deleted, so the price history keeps it. A figure "
+            "that merely moved is corrected with catalog_set_plan_price instead."
+        ),
+        read_only=False,
+        destructive=False,
+        idempotent=False,
+        open_world=False,
+        permission=is_staff,
+    )
+    def catalog_remove_plan_price(request, params: RemovePlanPriceParams) -> RemovePlanPriceResult:
+        with _as_tool_error():
+            return msgspec.convert(
+                staff.remove_plan_price(user=request.user, **_changes(params)),
+                RemovePlanPriceResult,
             )
 
     @server.tool(

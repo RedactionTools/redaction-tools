@@ -496,7 +496,12 @@ class PlanPrice(TimeStampedModel):
     per unit once its allowance runs out. The overage rate is a published price
     like any other, so it lives here and inherits the whole provenance
     apparatus - source, pinning, evidence, history - rather than becoming a
-    bare number hung off the plan."""
+    bare number hung off the plan.
+
+    A credit pack is the same idea bought up front: `amount` for
+    `pack_quantity` units, one-time. A plan that sells packs buys its way
+    past the allowance with them instead of an overage rate, and each pack
+    size is a slot of its own."""
 
     plan = models.ForeignKey(Plan, on_delete=models.CASCADE, related_name="prices")
     currency = models.CharField(max_length=3, default="USD")
@@ -508,6 +513,14 @@ class PlanPrice(TimeStampedModel):
     is_overage = models.BooleanField(
         default=False,
         help_text="The rate charged BEYOND the plan's allowance, not the plan's own price.",
+    )
+    pack_quantity = models.PositiveIntegerField(
+        null=True,
+        blank=True,
+        help_text=(
+            "For a credit pack: how many units (`unit`) one purchase of `amount` buys. "
+            "Blank for a rate."
+        ),
     )
     effective_from = models.DateTimeField(default=timezone.now)
     effective_to = models.DateTimeField(null=True, blank=True)
@@ -543,12 +556,20 @@ class PlanPrice(TimeStampedModel):
         constraints = [
             models.UniqueConstraint(
                 fields=["plan", "currency", "billing_period", "is_overage"],
-                condition=models.Q(is_current=True),
+                condition=models.Q(is_current=True, pack_quantity__isnull=True),
                 name="uniq_current_plan_price",
-            )
+            ),
+            # A plan sells several packs at once, so each size is its own slot.
+            models.UniqueConstraint(
+                fields=["plan", "currency", "pack_quantity"],
+                condition=models.Q(is_current=True, pack_quantity__isnull=False),
+                name="uniq_current_plan_pack",
+            ),
         ]
 
     def __str__(self):
+        if self.pack_quantity is not None:
+            return f"{self.amount} {self.currency} for {self.pack_quantity} {self.unit}s"
         suffix = " over plan" if self.is_overage else ""
         return f"{self.amount} {self.currency}/{self.unit}{suffix}"
 

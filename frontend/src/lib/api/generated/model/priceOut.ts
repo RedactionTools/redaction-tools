@@ -13,6 +13,7 @@ export interface PriceOut {
   unit: string;
   billing_period: string;
   is_overage: boolean;
+  pack_quantity: number | null;
   source: string;
   is_pinned: boolean;
   source_note: string;

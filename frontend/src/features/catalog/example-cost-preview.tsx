@@ -10,6 +10,7 @@ function examplePrice(overrides: Partial<PriceOut>): PriceOut {
     unit: 'page',
     billing_period: 'usage',
     is_overage: false,
+    pack_quantity: null,
     // Nothing here is sourced, because nothing here was published. The table
     // only badges provenance when it is handed a real tool, so these never
     // carry the "verified" mark that a catalog figure earns.

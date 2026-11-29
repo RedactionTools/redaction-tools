@@ -9,6 +9,15 @@ export type DocumentCost =
       currency: string
       /** Present only when the volume ran past the plan's allowance. */
       overage?: { base: string; over: number; counts: 'pages' | 'documents'; rate: string }
+      /** Instead of `overage`, for a plan that sells its extra units in credit packs. */
+      packs?: {
+        base: string
+        over: number
+        counts: 'pages' | 'documents'
+        /** Units the packs add: at least `over`, since a pack is bought whole. */
+        credits: number
+        lines: PackLine[]
+      }
     }
   | { kind: 'included' }
   /** `counts` is the unit the cap is published in: a plan may cap pages, or
@@ -70,12 +79,91 @@ export function convertAmount(
  * PDF Redaction's Pro plan is the $0.05 overage, not the $15 fee.
  */
 export function basePrice(plan: PlanOut): PriceOut | null {
-  return plan.prices.find((price) => !price.is_overage) ?? null
+  return plan.prices.find((price) => !price.is_overage && !isPack(price)) ?? null
 }
 
 /** What the plan charges per unit once its allowance runs out. */
 export function overagePrice(plan: PlanOut): PriceOut | null {
-  return plan.prices.find((price) => price.is_overage) ?? null
+  return plan.prices.find((price) => price.is_overage && !isPack(price)) ?? null
+}
+
+/** A credit pack: `amount` buys `pack_quantity` units, once. */
+export function isPack(price: PriceOut): boolean {
+  return price.pack_quantity !== null && price.pack_quantity !== undefined
+}
+
+/** The plan's credit packs, smallest first. */
+export function packPrices(plan: PlanOut): PriceOut[] {
+  return plan.prices
+    .filter(isPack)
+    .sort((a, b) => (a.pack_quantity as number) - (b.pack_quantity as number))
+}
+
+/** How many of one pack a purchase takes. */
+export type PackLine = { quantity: number; amount: string; count: number }
+
+/** The cheapest set of packs covering a number of units. */
+export type PackMix = { cost: string; credits: number; lines: PackLine[] }
+
+const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b))
+
+/**
+ * The cheapest mix of `packs` that adds at least `need` units, largest first.
+ *
+ * A pack is bought whole, so this is a covering knapsack, not a division: 400
+ * pages past the allowance on PDF Redaction's Starter is one 500-page pack,
+ * not four 100-page ones. Bulk volume goes in the largest pack - all but one of
+ * them fixed up front - and the rest, under two large packs' worth, is solved
+ * exactly over the packs' common size step. That keeps the table small however
+ * large the volume, the same approach the vendor's own calculator takes.
+ */
+export function cheapestPacks(packs: PriceOut[], need: number): PackMix {
+  const units = Math.max(0, Math.ceil(need))
+  if (units === 0 || packs.length === 0)
+    return { cost: fromTenThousandths(0), credits: 0, lines: [] }
+
+  const sorted = packs
+    .map((pack) => ({
+      quantity: pack.pack_quantity as number,
+      amount: pack.amount,
+      cost: toTenThousandths(pack.amount),
+    }))
+    .sort((a, b) => b.quantity - a.quantity)
+  const largest = sorted[0]
+  const fixed = Math.max(0, Math.floor(units / largest.quantity) - 1)
+  const rest = units - fixed * largest.quantity
+
+  const step = sorted.reduce((g, pack) => gcd(g, pack.quantity), 0)
+  const steps = Math.ceil(rest / step)
+  const best = new Array<number>(steps + 1).fill(Infinity)
+  const pick = new Array<number>(steps + 1).fill(-1)
+  best[0] = 0
+  for (let u = 1; u <= steps; u++) {
+    sorted.forEach((pack, i) => {
+      const cost = pack.cost + best[Math.max(0, u - pack.quantity / step)]
+      if (cost < best[u]) {
+        best[u] = cost
+        pick[u] = i
+      }
+    })
+  }
+
+  const counts = sorted.map(() => 0)
+  counts[0] = fixed
+  for (let u = steps; u > 0;) {
+    const i = pick[u]
+    counts[i]++
+    u = Math.max(0, u - sorted[i].quantity / step)
+  }
+
+  const bought = sorted
+    .map((pack, i) => ({ ...pack, count: counts[i] }))
+    .filter((pack) => pack.count > 0)
+  return {
+    cost: fromTenThousandths(bought.reduce((sum, pack) => sum + pack.cost * pack.count, 0)),
+    credits: bought.reduce((sum, pack) => sum + pack.quantity * pack.count, 0),
+    lines: bought.map(({ quantity, amount, count }) => ({ quantity, amount, count })),
+  }
 }
 
 /** How many billable units one month of work consumes. */
@@ -147,17 +235,27 @@ export function documentCost(plan: PlanOut, input: DocumentInput): DocumentCost 
   ]
 
   const overage = overagePrice(plan)
+  // Packs in another currency cannot be added to this plan's fee.
+  const packs = packPrices(plan).filter((pack) => pack.currency === base.currency)
   const breached = monthly
-    .map((allowance) => ({
-      ...allowance,
-      excess: allowance.allowance === null ? 0 : Math.max(0, allowance.used - allowance.allowance),
-      // A cap sells its way past only at a rate published in the same unit: a
-      // per-page overage says nothing about a third document.
-      metered: overage && overage.unit === allowance.rate ? overage : null,
-    }))
+    .map((allowance) => {
+      const excess =
+        allowance.allowance === null ? 0 : Math.max(0, allowance.used - allowance.allowance)
+      // A plan that sells packs is bought past its allowance with them: the
+      // vendor stops the work at zero credits rather than invoicing a rate.
+      const sold = packs.filter((pack) => pack.unit === allowance.rate)
+      return {
+        ...allowance,
+        excess,
+        packs: sold.length && excess > 0 ? cheapestPacks(sold, excess) : null,
+        // A cap sells its way past only at a rate published in the same unit: a
+        // per-page overage says nothing about a third document.
+        metered: overage && overage.unit === allowance.rate ? overage : null,
+      }
+    })
     .filter((allowance) => allowance.excess > 0)
 
-  const unpriced = breached.find((allowance) => !allowance.metered)
+  const unpriced = breached.find((allowance) => !allowance.packs && !allowance.metered)
   if (unpriced) {
     return {
       kind: 'over-limit',
@@ -174,6 +272,23 @@ export function documentCost(plan: PlanOut, input: DocumentInput): DocumentCost 
     // Without an allowance the bill does not move with the volume, and saying
     // so beats printing a fee the reader pays either way.
     if (allowance === null) return { kind: 'included' }
+
+    if (billed?.packs) {
+      const total = toTenThousandths(base.amount) + toTenThousandths(billed.packs.cost)
+      return {
+        kind: 'amount',
+        total: fromTenThousandths(total),
+        perPage: fromTenThousandths(Math.round(total / totalPages)),
+        currency: base.currency,
+        packs: {
+          base: base.amount,
+          over: billed.excess,
+          counts: billed.counts,
+          credits: billed.packs.credits,
+          lines: billed.packs.lines,
+        },
+      }
+    }
 
     const total =
       toTenThousandths(base.amount) +

@@ -13,11 +13,12 @@ import {
   useStaffCreatePlan,
   useStaffGetTool,
   useStaffRemovePlanLimit,
+  useStaffRemovePlanPrice,
   useStaffSetPlanLimit,
   useStaffSetPlanPrice,
   useStaffUpdatePlan,
 } from '@/lib/api/generated/catalog-staff/catalog-staff'
-import type { StaffLimitOut, StaffPlanOut } from '@/lib/api/generated/model'
+import type { StaffLimitOut, StaffPlanOut, StaffPriceOut } from '@/lib/api/generated/model'
 
 import { EditorActions } from './editor-actions'
 import { useAfterStaffWrite } from './use-staff-write'
@@ -72,6 +73,18 @@ export function PlansEditor({ slug, onDone }: { slug: string; onDone: () => void
               Cap
             </Button>
           </div>
+          {plan.prices.length ? (
+            <ul className="text-muted-foreground space-y-1 text-sm">
+              {plan.prices.map((price) => (
+                <PriceRow
+                  key={`${price.currency}-${price.billing_period}-${price.is_overage}-${price.pack_quantity}`}
+                  slug={slug}
+                  plan={plan}
+                  price={price}
+                />
+              ))}
+            </ul>
+          ) : null}
           {plan.limits.length ? (
             <ul className="text-muted-foreground space-y-1 text-sm">
               {plan.limits.map((limit) => (
@@ -277,6 +290,68 @@ function CapRow({
   )
 }
 
+/** What a current figure is, in the words the slot is keyed on. */
+function priceLabel(price: StaffPriceOut): string {
+  if (price.pack_quantity != null) {
+    return `${price.pack_quantity}-${price.unit} pack: ${price.amount} ${price.currency}`
+  }
+  const overage = price.is_overage ? ', overage' : ''
+  return `${price.amount} ${price.currency} per ${price.unit} (${price.billing_period}${overage})`
+}
+
+/**
+ * A current figure, with its own retire. Retiring closes the row without a
+ * replacement - for a pack no longer sold, or a rate recorded by mistake -
+ * and the price history keeps it.
+ */
+function PriceRow({
+  slug,
+  plan,
+  price,
+}: {
+  slug: string
+  plan: StaffPlanOut
+  price: StaffPriceOut
+}) {
+  const afterWrite = useAfterStaffWrite(slug)
+  const retire = useStaffRemovePlanPrice({ mutation: { onSuccess: () => afterWrite() } })
+  const what =
+    price.pack_quantity != null
+      ? `the ${price.pack_quantity}-${price.unit} pack of ${plan.name}`
+      : `the ${price.is_overage ? 'overage rate' : 'price'} ${price.amount} ${price.currency} of ${plan.name}`
+
+  return (
+    <li className="flex flex-wrap items-center gap-2">
+      <span>{priceLabel(price)}</span>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={`Retire ${what}`}
+        disabled={retire.isPending}
+        onClick={() =>
+          retire.mutate({
+            slug,
+            code: plan.code,
+            params: {
+              currency: price.currency,
+              billing_period: price.billing_period,
+              is_overage: price.is_overage,
+              ...(price.pack_quantity != null ? { pack_quantity: price.pack_quantity } : {}),
+            },
+          })
+        }
+      >
+        Retire
+      </Button>
+      {retire.error ? (
+        <span className="text-warn" role="alert">
+          {errorMessage(retire.error, 'The price could not be retired. Please try again.')}
+        </span>
+      ) : null}
+    </li>
+  )
+}
+
 /**
  * One published cap. An upsert on (plan, kind), so correcting a figure moves
  * it. A cap with no number, not unlimited and no note is refused by the API:
@@ -461,6 +536,10 @@ const PERIODS = [
  * same (currency, period, overage) slot and opens a new one, so the page's
  * price history records the change - and an overage rate in another slot
  * survives a change to the plan's own price.
+ *
+ * A pack size makes the figure a credit pack: a one-time purchase of that many
+ * units, in a slot of its own per size, so publishing the 500-page pack
+ * leaves the 100-page one alone.
  */
 function PriceForm({
   slug,
@@ -471,13 +550,15 @@ function PriceForm({
   plan: StaffPlanOut
   onDone: () => void
 }) {
-  const current = plan.prices.find((price) => !price.is_overage) ?? plan.prices[0]
+  const current =
+    plan.prices.find((price) => !price.is_overage && price.pack_quantity == null) ?? plan.prices[0]
   const [draft, setDraft] = useState({
     amount: current?.amount ?? '',
     unit: current?.unit ?? 'month',
     billing_period: current?.billing_period ?? 'monthly',
     currency: current?.currency ?? 'USD',
     is_overage: current?.is_overage ?? false,
+    pack_quantity: current?.pack_quantity != null ? String(current.pack_quantity) : '',
     source_note: '',
     source_evidence_url: '',
   })
@@ -494,7 +575,12 @@ function PriceForm({
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault()
-        save.mutate({ slug, code: plan.code, data: draft })
+        const { pack_quantity, ...rest } = draft
+        save.mutate({
+          slug,
+          code: plan.code,
+          data: { ...rest, pack_quantity: pack_quantity ? Number(pack_quantity) : null },
+        })
       }}
     >
       <div className="grid gap-3 sm:grid-cols-4">
@@ -548,6 +634,33 @@ function PriceForm({
         />
         Overage rate (charged beyond the allowance)
       </label>
+      <Field id={id('pack_quantity')} label="Pack size (credit packs only)">
+        <Input
+          id={id('pack_quantity')}
+          inputMode="numeric"
+          placeholder="e.g. 500 for a 500-page pack"
+          value={draft.pack_quantity}
+          onChange={(event) => {
+            const pack_quantity = event.target.value.replace(/\D/g, '')
+            // A pack is a one-time purchase of units, never an overage rate:
+            // the API refuses anything else, so the form starts there.
+            set(
+              pack_quantity && !draft.pack_quantity
+                ? {
+                    pack_quantity,
+                    billing_period: 'one_time',
+                    is_overage: false,
+                    unit: ['month', 'year', 'seat_month', 'seat_year', 'one_time'].includes(
+                      draft.unit,
+                    )
+                      ? 'page'
+                      : draft.unit,
+                  }
+                : { pack_quantity },
+            )
+          }}
+        />
+      </Field>
       <Field id={id('source_note')} label="Where the figure comes from">
         <Input
           id={id('source_note')}
@@ -563,8 +676,8 @@ function PriceForm({
         />
       </Field>
       <p className="text-muted-foreground text-xs">
-        Publishing replaces the current figure in the same currency, period and overage slot. The
-        old one stays in the price history.
+        Publishing replaces the current figure in the same currency, period and overage slot - or,
+        for a pack, the pack of the same size. The old one stays in the price history.
       </p>
       <EditorActions
         error={save.error}

@@ -7,8 +7,8 @@ import type { ToolDetailOut } from '@/lib/api/generated/model'
 import { makeQueryClient } from '@/lib/query/client'
 import { renderWithProviders } from '@/test/render'
 
-import { makeScreenshot, makeToolDetail } from './fixtures'
-import { ToolProfile } from './tool-profile'
+import { makePlan, makePrice, makeScreenshot, makeToolDetail } from './fixtures'
+import { ToolProfile, planPacks } from './tool-profile'
 
 vi.mock('next-auth/react', () => ({
   useSession: () => ({ data: null, status: 'unauthenticated' }),
@@ -277,5 +277,29 @@ describe('the FAQ', () => {
     render(makeToolDetail({ faq: [] }))
 
     expect(screen.queryByRole('heading', { name: /common questions/i })).not.toBeInTheDocument()
+  })
+
+  it('lists the credit packs a plan sells past its allowance', () => {
+    expect(
+      planPacks(
+        makePlan({
+          prices: [
+            makePrice({ amount: '0.0000' }),
+            makePrice({
+              amount: '15.0000',
+              unit: 'page',
+              billing_period: 'one_time',
+              pack_quantity: 500,
+            }),
+            makePrice({
+              amount: '5.0000',
+              unit: 'page',
+              billing_period: 'one_time',
+              pack_quantity: 100,
+            }),
+          ],
+        }),
+      ),
+    ).toBe('then credit packs: 100 pages $5 · 500 pages $15')
   })
 })

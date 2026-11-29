@@ -12,6 +12,7 @@ export interface StaffPlanPriceIn {
   billing_period: string;
   currency?: string;
   is_overage?: boolean;
+  pack_quantity?: number | null;
   source_note?: string;
   source_evidence_url?: string;
 }

@@ -39,8 +39,10 @@ import type {
   StaffPlanLimitRemovedOut,
   StaffPlanPriceIn,
   StaffPlanPriceOut,
+  StaffPlanPriceRemovedOut,
   StaffPlanUpdateOut,
   StaffPricesVerifiedOut,
+  StaffRemovePlanPriceParams,
   StaffScreenshotOut,
   StaffScreenshotReviewIn,
   StaffToolFacetIn,
@@ -863,6 +865,90 @@ export const useStaffSetPlanPrice = <TError = unknown,
         TContext
       > => {
       return useMutation(getStaffSetPlanPriceMutationOptions(options), queryClient);
+    }
+    export const getStaffRemovePlanPriceUrl = (slug: string,
+    code: string,
+    params: StaffRemovePlanPriceParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/catalog/staff/tools/${slug}/plans/${code}/prices?${stringifiedParams}` : `/api/v1/catalog/staff/tools/${slug}/plans/${code}/prices`
+}
+
+/**
+ * @summary Retire one of a plan's current prices, such as a pack it no longer sells
+ */
+export const staffRemovePlanPrice = async (slug: string,
+    code: string,
+    params: StaffRemovePlanPriceParams, options?: Parameters<typeof customFetch>[1]): Promise<StaffPlanPriceRemovedOut> => {
+
+  return customFetch<StaffPlanPriceRemovedOut>(getStaffRemovePlanPriceUrl(slug,code,params),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getStaffRemovePlanPriceMutationKey = () => ['staffRemovePlanPrice'] as const;
+
+export const getStaffRemovePlanPriceMutationOptions = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof staffRemovePlanPrice>>, TError,StaffRemovePlanPriceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof staffRemovePlanPrice>>, TError,StaffRemovePlanPriceMutationVariables, TContext> => {
+
+const mutationKey = getStaffRemovePlanPriceMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof staffRemovePlanPrice>>, StaffRemovePlanPriceMutationVariables> = (props) => {
+          const {slug,code,params} = props ?? {};
+
+          return  staffRemovePlanPrice(slug,code,params,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StaffRemovePlanPriceMutationResult = NonNullable<Awaited<ReturnType<typeof staffRemovePlanPrice>>>
+
+    export type StaffRemovePlanPriceMutationError = unknown
+    export type StaffRemovePlanPriceMutationVariables = {slug: string;code: string;params: StaffRemovePlanPriceParams}
+
+    /**
+ * @summary Retire one of a plan's current prices, such as a pack it no longer sells
+ */
+export const useStaffRemovePlanPrice = <TError = unknown,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof staffRemovePlanPrice>>, TError,StaffRemovePlanPriceMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof staffRemovePlanPrice>>,
+        TError,
+        StaffRemovePlanPriceMutationVariables,
+        TContext
+      > => {
+      return useMutation(getStaffRemovePlanPriceMutationOptions(options), queryClient);
     }
     export const getStaffAddToolFacetUrl = (slug: string,) => {
 

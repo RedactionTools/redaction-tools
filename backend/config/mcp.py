@@ -32,7 +32,12 @@ of its figures are separate records with separate provenance:
   2. catalog_set_plan_limit    - each published cap (a page allowance is what
                                  makes an overage rate apply)
   3. catalog_set_plan_price    - the fee
-  4. catalog_set_plan_price    - again with is_overage, for a metered rate
+  4. catalog_set_plan_price    - again with is_overage, for a metered rate,
+                                 or once per pack with pack_quantity for a plan
+                                 that sells credit packs past its allowance
+
+catalog_remove_plan_price retires a figure with no replacement, such as a pack
+the vendor stopped selling.
 
 catalog_create_plan returns has_pricing_position. While it is false the plan is
 invisible to the public catalog, so a tier left there is unfinished work.

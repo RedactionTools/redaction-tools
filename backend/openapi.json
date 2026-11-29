@@ -2022,6 +2022,95 @@
             "StaffJWTAuth": []
           }
         ]
+      },
+      "delete": {
+        "operationId": "staff_remove_plan_price",
+        "summary": "Retire one of a plan's current prices, such as a pack it no longer sells",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "path",
+            "name": "code",
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "currency",
+            "schema": {
+              "default": "USD",
+              "title": "Currency",
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "billing_period",
+            "schema": {
+              "title": "Billing Period",
+              "type": "string"
+            },
+            "required": true
+          },
+          {
+            "in": "query",
+            "name": "is_overage",
+            "schema": {
+              "default": false,
+              "title": "Is Overage",
+              "type": "boolean"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "pack_quantity",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pack Quantity"
+            },
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPlanPriceRemovedOut"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "catalog-staff"
+        ],
+        "security": [
+          {
+            "StaffJWTAuth": []
+          }
+        ]
       }
     },
     "/api/v1/catalog/staff/tools/{slug}/facets": {
@@ -4762,6 +4851,17 @@
             "title": "Is Overage",
             "type": "boolean"
           },
+          "pack_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Quantity"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -4790,6 +4890,7 @@
           "unit",
           "billing_period",
           "is_overage",
+          "pack_quantity",
           "source",
           "is_pinned",
           "source_note",
@@ -6398,6 +6499,17 @@
             "title": "Is Overage",
             "type": "boolean"
           },
+          "pack_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Quantity"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -6413,6 +6525,7 @@
           "unit",
           "billing_period",
           "is_overage",
+          "pack_quantity",
           "source",
           "source_note"
         ],
@@ -6962,6 +7075,18 @@
             "title": "Is Overage",
             "type": "boolean"
           },
+          "pack_quantity": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Quantity"
+          },
           "source_note": {
             "default": "",
             "title": "Source Note",
@@ -6979,6 +7104,63 @@
           "billing_period"
         ],
         "title": "StaffPlanPriceIn",
+        "type": "object"
+      },
+      "StaffPlanPriceSlotIn": {
+        "description": "Which current figure to retire: the slot `set_plan_price` writes into.",
+        "properties": {
+          "currency": {
+            "default": "USD",
+            "title": "Currency",
+            "type": "string"
+          },
+          "billing_period": {
+            "title": "Billing Period",
+            "type": "string"
+          },
+          "is_overage": {
+            "default": false,
+            "title": "Is Overage",
+            "type": "boolean"
+          },
+          "pack_quantity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Quantity"
+          }
+        },
+        "required": [
+          "billing_period"
+        ],
+        "title": "StaffPlanPriceSlotIn",
+        "type": "object"
+      },
+      "StaffPlanPriceRemovedOut": {
+        "properties": {
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "removed": {
+            "$ref": "#/components/schemas/StaffPriceOut"
+          }
+        },
+        "required": [
+          "tool",
+          "code",
+          "removed"
+        ],
+        "title": "StaffPlanPriceRemovedOut",
         "type": "object"
       },
       "StaffToolFacetOut": {

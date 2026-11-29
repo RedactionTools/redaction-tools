@@ -553,13 +553,17 @@ def set_plan_price(
     billing_period,
     currency="USD",
     is_overage=False,
+    pack_quantity=None,
     source_note="",
     source_evidence_url="",
 ):
     """Publish a staff-entered figure, closing the one it supersedes.
 
     Scoped to the (currency, billing period, overage) slot that
-    `uniq_current_plan_price` keys on, and only that slot. A metered plan's
+    `uniq_current_plan_price` keys on, and only that slot. A credit pack
+    (`pack_quantity` set) is a slot per pack size instead, which is
+    `uniq_current_plan_pack`: repricing the 500-page pack leaves the 100-page
+    one alone. A metered plan's
     overage rate is a separate published figure and has to survive a change to
     the plan's own price - which is where this deliberately diverges from
     `PriceProposalAdmin.approve_proposals`, whose wholesale close would retire
@@ -573,6 +577,8 @@ def set_plan_price(
         raise StaffError(f"unit must be one of: {', '.join(PriceUnit.values)}.")
     if billing_period not in BillingPeriod.values:
         raise StaffError(f"billing_period must be one of: {', '.join(BillingPeriod.values)}.")
+    if pack_quantity is not None:
+        _check_pack(pack_quantity, unit, billing_period, is_overage)
     _reject_bad_urls(
         {"source_evidence_url": source_evidence_url}, frozenset({"source_evidence_url"})
     )
@@ -588,12 +594,7 @@ def set_plan_price(
             if plan is None:
                 raise StaffError(f"No plan {code!r} on tool {slug!r}.")
 
-            slot = {
-                "is_current": True,
-                "currency": currency,
-                "billing_period": billing_period,
-                "is_overage": is_overage,
-            }
+            slot = _slot(currency, billing_period, is_overage, pack_quantity)
             current = plan.prices.filter(**slot).first()
             if current is not None and current.amount == _decimal(amount) and current.unit == unit:
                 # The figure has not moved. Opening a row anyway would write a
@@ -612,6 +613,7 @@ def set_plan_price(
                 unit=unit,
                 billing_period=billing_period,
                 is_overage=is_overage,
+                pack_quantity=pack_quantity,
                 effective_from=now,
                 source=PriceSource.MANUAL,
                 # is_pinned is left to PlanPrice.save(), which pins anything
@@ -632,6 +634,61 @@ def set_plan_price(
     return {"changed": True, "price": _price(price), "previous": previous}
 
 
+# What a pack can count. A pack of months is a prepaid subscription, which is
+# an annual or one-time price, not a pack.
+PACK_UNITS = frozenset({PriceUnit.PAGE, PriceUnit.DOCUMENT, PriceUnit.MINUTE, PriceUnit.CREDIT})
+
+
+def _check_pack(pack_quantity, unit, billing_period, is_overage):
+    if pack_quantity < 1:
+        raise StaffError("pack_quantity must be at least 1.")
+    if unit not in PACK_UNITS:
+        raise StaffError(f"A pack counts one of: {', '.join(sorted(PACK_UNITS))}, not {unit!r}.")
+    if billing_period != BillingPeriod.ONE_TIME:
+        raise StaffError("A pack is bought once: billing_period must be one_time.")
+    if is_overage:
+        raise StaffError(
+            "A pack is not an overage rate: leave is_overage false. A plan that sells "
+            "packs is priced past its allowance with them."
+        )
+
+
+def _slot(currency, billing_period, is_overage, pack_quantity):
+    """The current row a write supersedes: the constraint it is unique under."""
+    if pack_quantity is not None:
+        return {"is_current": True, "currency": currency, "pack_quantity": pack_quantity}
+    return {
+        "is_current": True,
+        "currency": currency,
+        "billing_period": billing_period,
+        "is_overage": is_overage,
+        "pack_quantity__isnull": True,
+    }
+
+
+def remove_plan_price(
+    *, user, slug, code, currency, billing_period, is_overage=False, pack_quantity=None
+):
+    """Retire one current figure without a replacement: a pack the vendor stopped
+    selling, or a rate recorded by mistake. Closed, never deleted, so the price
+    history still shows it was once published. A figure that moved is corrected
+    with `set_plan_price`, which closes and replaces in one step."""
+    with transaction.atomic():
+        plan = Plan.objects.select_for_update().filter(tool__slug=slug, code=code).first()
+        if plan is None:
+            raise StaffError(f"No plan {code!r} on tool {slug!r}.")
+        current = plan.prices.filter(
+            **_slot(currency, billing_period, is_overage, pack_quantity)
+        ).first()
+        if current is None:
+            raise StaffError(f"Plan {code!r} has no current price in that slot to remove.")
+        now = timezone.now()
+        PlanPrice.objects.filter(pk=current.pk).update(is_current=False, effective_to=now)
+        Tool.objects.filter(pk=plan.tool_id).update(prices_changed_at=now, last_verified_at=now)
+    logger.info("User %s retired price %s of %s/%s", user.pk, current.pk, slug, code)
+    return {"tool": slug, "code": code, "removed": _price(current)}
+
+
 def _decimal(amount):
     try:
         return Decimal(str(amount))
@@ -646,6 +703,7 @@ def _price(price):
         "unit": price.unit,
         "billing_period": price.billing_period,
         "is_overage": price.is_overage,
+        "pack_quantity": price.pack_quantity,
         "source": price.source,
         "source_note": price.source_note,
     }

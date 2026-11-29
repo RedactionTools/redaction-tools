@@ -12,6 +12,7 @@ export interface StaffPriceOut {
   unit: string;
   billing_period: string;
   is_overage: boolean;
+  pack_quantity: number | null;
   source: string;
   source_note: string;
 }

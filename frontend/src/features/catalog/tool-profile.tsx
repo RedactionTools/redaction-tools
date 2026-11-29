@@ -19,7 +19,7 @@ import {
 import { analytics } from '@/lib/analytics'
 import { useGetTool } from '@/lib/api/generated/catalog/catalog'
 import type { PlanOut, ToolDetailOut } from '@/lib/api/generated/model'
-import { basePrice, overagePrice } from '@/lib/catalog/document-cost'
+import { basePrice, overagePrice, packPrices } from '@/lib/catalog/document-cost'
 import { formatAmount, formatUnit, priceSentence } from '@/lib/catalog/format'
 
 import { CommentSection } from '@/features/comments/comment-section'
@@ -59,6 +59,22 @@ export function planOverage(plan: PlanOut): string | null {
   const price = overagePrice(plan)
   if (!price) return null
   return `then ${formatAmount(price.amount, price.currency)} ${formatUnit(price.unit)}`
+}
+
+/**
+ * The credit packs a plan sells past its allowance, smallest first.
+ *
+ * On the plan row for the same reason the overage is: the packs are how the
+ * plan is paid for once its allowance runs out.
+ */
+export function planPacks(plan: PlanOut): string | null {
+  const packs = packPrices(plan)
+  if (!packs.length) return null
+  const lines = packs.map(
+    (pack) =>
+      `${pack.pack_quantity!.toLocaleString('en-US')} ${pack.unit}s ${formatAmount(pack.amount, pack.currency)}`,
+  )
+  return `then credit packs: ${lines.join(' · ')}`
 }
 
 export function ToolProfile({ slug }: { slug: string }) {
@@ -356,6 +372,9 @@ function PlanSection({ tool }: { tool: ToolDetailOut }) {
                   </span>
                   {planOverage(plan) ? (
                     <span className="text-muted-foreground block text-xs">{planOverage(plan)}</span>
+                  ) : null}
+                  {planPacks(plan) ? (
+                    <span className="text-muted-foreground block text-xs">{planPacks(plan)}</span>
                   ) : null}
                 </TableCell>
                 <TableCell className="text-muted-foreground" label="Includes">

@@ -11,6 +11,8 @@ import {
   convertAmount,
   documentCost,
   overagePrice,
+  packPrices,
+  cheapestPacks,
 } from './document-cost'
 
 function price(overrides: Partial<PriceOut> = {}): PriceOut {
@@ -20,6 +22,7 @@ function price(overrides: Partial<PriceOut> = {}): PriceOut {
     unit: 'page',
     billing_period: 'usage',
     is_overage: false,
+    pack_quantity: null,
     source: 'manual',
     is_pinned: true,
     source_note: '',
@@ -576,5 +579,121 @@ describe('cheapestCost', () => {
 
     expect(cheapestCost([yearly], { documents: 100, pagesPerDocument: 10 })).toBeNull()
     expect(cheapestCost([], { documents: 100, pagesPerDocument: 10 })).toBeNull()
+  })
+})
+
+/** PDF Redaction's Starter: free 100 pages a month, then credit packs. */
+function starter(): PlanOut {
+  const pack = (pages: number, amount: string) =>
+    price({ amount, billing_period: 'one_time', pack_quantity: pages })
+  return plan({
+    code: 'starter',
+    name: 'Starter',
+    prices: [
+      pack(18000, '90.0000'),
+      pack(4500, '45.0000'),
+      pack(1250, '25.0000'),
+      pack(500, '15.0000'),
+      pack(100, '5.0000'),
+      price({ amount: '0.0000', unit: 'month', billing_period: 'monthly' }),
+    ],
+    limits: [
+      limit({ kind: 'pages_per_month', label: 'Pages per month', value: 100 }),
+      limit({ value: 300, display: '300 pages' }),
+    ],
+  })
+}
+
+describe('credit packs', () => {
+  it('are neither the plan price nor its overage rate', () => {
+    expect(basePrice(starter())?.amount).toBe('0.0000')
+    expect(overagePrice(starter())).toBeNull()
+    expect(packPrices(starter()).map((p) => p.pack_quantity)).toEqual([100, 500, 1250, 4500, 18000])
+  })
+
+  it('leave a volume inside the allowance at the fee', () => {
+    expect(documentCost(starter(), { documents: 10, pagesPerDocument: 10 })).toMatchObject({
+      kind: 'amount',
+      total: '0.0000',
+    })
+  })
+
+  it('buy the pages past the allowance with the cheapest mix of packs', () => {
+    // 100 free, 400 over: one 500-page pack ($15) beats four 100-page packs ($20).
+    const cost = documentCost(starter(), { documents: 50, pagesPerDocument: 10 })
+
+    expect(cost).toEqual({
+      kind: 'amount',
+      total: '15.0000',
+      perPage: '0.0300',
+      currency: 'USD',
+      packs: {
+        base: '0.0000',
+        over: 400,
+        counts: 'pages',
+        credits: 500,
+        lines: [{ quantity: 500, amount: '15.0000', count: 1 }],
+      },
+    })
+  })
+
+  it('mix pack sizes when that is cheaper than rounding up', () => {
+    // 1,300 over: 1,250 + 100 ($30) beats a 4,500 pack ($45).
+    expect(cheapestPacks(packPrices(starter()), 1300)).toEqual({
+      cost: '30.0000',
+      credits: 1350,
+      lines: [
+        { quantity: 1250, amount: '25.0000', count: 1 },
+        { quantity: 100, amount: '5.0000', count: 1 },
+      ],
+    })
+  })
+
+  it('fill a big volume with the largest pack', () => {
+    const mix = cheapestPacks(packPrices(starter()), 40000)
+    expect(mix.lines[0]).toEqual({ quantity: 18000, amount: '90.0000', count: 2 })
+    expect(mix.credits).toBeGreaterThanOrEqual(40000)
+  })
+
+  it('still respect the per-document cap', () => {
+    expect(documentCost(starter(), { documents: 1, pagesPerDocument: 400 })).toMatchObject({
+      kind: 'over-limit',
+      per: 'document',
+    })
+  })
+
+  it('take precedence over a published overage rate', () => {
+    const both = starter()
+    both.prices.push(price({ is_overage: true, amount: '0.0500' }))
+
+    expect(documentCost(both, { documents: 50, pagesPerDocument: 10 })).toMatchObject({
+      total: '15.0000',
+    })
+  })
+
+  it('in another currency are not bought for this plan', () => {
+    const euro = starter()
+    euro.prices = euro.prices.map((p) => (p.pack_quantity ? { ...p, currency: 'EUR' } : p))
+
+    expect(documentCost(euro, { documents: 50, pagesPerDocument: 10 })).toMatchObject({
+      kind: 'over-limit',
+      per: 'month',
+    })
+  })
+
+  it('rank the plan by what the packs cost', () => {
+    const pro = plan({
+      code: 'pro',
+      prices: [
+        price({ amount: '0.0300', is_overage: true }),
+        price({ amount: '15.0000', unit: 'month', billing_period: 'monthly' }),
+      ],
+      limits: [limit({ kind: 'pages_per_month', label: 'Pages per month', value: 500 })],
+    })
+    // 2,000 pages: Starter is 1,900 over -> one 4,500 pack, $45;
+    // Pro is $15 + 1,500 x $0.03 = $60.
+    expect(cheapestPlan([starter(), pro], { documents: 20, pagesPerDocument: 100 })).toEqual([
+      'starter',
+    ])
   })
 })

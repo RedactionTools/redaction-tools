@@ -26,6 +26,8 @@ class PriceOut(Schema):
     # True marks the rate charged beyond the plan's allowance, so a reader never
     # mistakes a metered plan's overage for what the plan itself costs.
     is_overage: bool
+    # Set on a credit pack: `amount` buys this many `unit`s, once.
+    pack_quantity: int | None
     source: str
     is_pinned: bool
     source_note: str
@@ -406,6 +408,7 @@ class StaffPriceOut(Schema):
     unit: str
     billing_period: str
     is_overage: bool
+    pack_quantity: int | None
     source: str
     source_note: str
 
@@ -522,6 +525,8 @@ class StaffPlanPriceIn(Schema):
     billing_period: str
     currency: str = "USD"
     is_overage: bool = False
+    # A credit pack: `amount` buys this many `unit`s, once (billing_period one_time).
+    pack_quantity: int | None = Field(default=None, ge=1)
     source_note: str = ""
     source_evidence_url: str = ""
 
@@ -530,6 +535,21 @@ class StaffPlanPriceOut(Schema):
     changed: bool
     price: StaffPriceOut
     previous: StaffPriceOut | None
+
+
+class StaffPlanPriceSlotIn(Schema):
+    """Which current figure to retire: the slot `set_plan_price` writes into."""
+
+    currency: str = "USD"
+    billing_period: str
+    is_overage: bool = False
+    pack_quantity: int | None = None
+
+
+class StaffPlanPriceRemovedOut(Schema):
+    tool: str
+    code: str
+    removed: StaffPriceOut
 
 
 class StaffToolFacetIn(Schema):

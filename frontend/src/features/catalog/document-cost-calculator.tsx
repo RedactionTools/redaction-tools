@@ -212,6 +212,22 @@ function CostCells({
               {formatCost(cost.overage.rate, cost.currency)}
             </span>
           ) : null}
+          {cost.packs ? (
+            // Packs are bought whole, so the row names them: the reader pays for
+            // the credits, not for the pages over.
+            <span className="text-muted-foreground block text-xs font-normal">
+              {cost.packs.over.toLocaleString('en-US')} {cost.packs.counts} over:{' '}
+              {cost.packs.lines
+                .map(
+                  (line) =>
+                    `${line.count} × ${line.quantity.toLocaleString('en-US')}-${cost.packs!.counts.replace(/s$/, '')} pack`,
+                )
+                .join(' + ')}
+              {cost.packs.credits > cost.packs.over
+                ? ` (${(cost.packs.credits - cost.packs.over).toLocaleString('en-US')} left over)`
+                : ''}
+            </span>
+          ) : null}
         </TableCell>
         <TableCell className="tabular-nums" label="Per page">
           <Amount amount={cost.perPage} currency={cost.currency} conversion={conversion} />
@@ -357,8 +373,10 @@ export const COST_CAPTION = (
     Worked out from each plan&apos;s published rate, reading the figures above as one month&apos;s
     work. Subscription plans read <em>Included in the plan</em> rather than a per-document figure: a
     monthly fee is not a per-document price, and dividing one into the other would need a volume no
-    vendor publishes. A metered plan is priced past its allowance at its published overage rate; one
-    that caps out with no such rate says so instead of quoting a price it would not honour.
+    vendor publishes. A metered plan is priced past its allowance at its published overage rate, and
+    a plan that sells credit packs at the least costly set of whole packs covering the extra pages
+    (credits left over are counted in the price); one that caps out with neither says so instead of
+    quoting a price it would not honour.
   </>
 )
 
